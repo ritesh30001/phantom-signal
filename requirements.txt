@@ -1,0 +1,9 @@
+# Phantom Signal gateway (Python 3.10+)
+# pymodbus is PINNED: 3.6.x has the stable custom-datablock API this project
+# uses. Do not bump to 3.15+ without reworking gateway/modbus_server.py.
+pymodbus==3.6.9
+aiomqtt>=2.0,<3
+fastapi>=0.110
+uvicorn[standard]>=0.29
+# stdlib used elsewhere: sqlite3, asyncio, json, statistics
+# ESP32 side (flashed separately, not pip): micropython + umqtt.simple

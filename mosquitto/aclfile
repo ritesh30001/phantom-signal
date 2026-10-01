@@ -1,0 +1,16 @@
+# Phantom Signal — Mosquitto ACL
+#
+# Rules before the first "user" line apply to ANONYMOUS clients (attackers)
+# and everyone. Attackers may:
+#   - write junction/cmd   (the bait command topic -> routed through the controller)
+#   - read  junction/state and junction/telemetry (same info the HMI shows)
+# Attackers may NOT write junction/state, so they cannot drive the ESP32
+# directly and bypass the conflict monitor.
+
+topic write junction/cmd
+topic read junction/state
+topic read junction/telemetry
+
+# The gateway authenticates as this user and owns the real state topic.
+user gateway
+topic readwrite junction/#

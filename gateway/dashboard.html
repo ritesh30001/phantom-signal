@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phantom Signal — Defender View</title>
+<style>
+  :root { color-scheme: dark; }
+  body { font-family: -apple-system, system-ui, sans-serif; margin: 0; background:#0f1115; color:#e6e6e6; }
+  header { padding: 14px 20px; background:#161a22; border-bottom:1px solid #262b36; display:flex; align-items:center; gap:16px; }
+  header h1 { font-size:16px; margin:0; }
+  .pill { padding:3px 10px; border-radius:999px; font-size:12px; font-weight:600; }
+  .ok{background:#16351f;color:#4ade80;} .fault{background:#3a1416;color:#f87171;}
+  main { display:grid; grid-template-columns: 1.3fr 1fr; gap:16px; padding:16px; }
+  @media (max-width:820px){ main{grid-template-columns:1fr;} }
+  .card{ background:#161a22; border:1px solid #262b36; border-radius:10px; padding:14px; }
+  h2{font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:#8b93a7;margin:0 0 10px;}
+  .light{display:inline-block;width:26px;height:26px;border-radius:50%;margin:2px;background:#333;border:1px solid #000;}
+  .R{background:#e23b3b;} .A{background:#e2b23b;} .G{background:#3bd16a;} .FR{background:#e23b3b;opacity:.4;}
+  table{width:100%;border-collapse:collapse;font-size:13px;}
+  th,td{text-align:left;padding:6px 8px;border-bottom:1px solid #222733;}
+  .lbl{padding:2px 8px;border-radius:6px;font-size:11px;font-weight:700;}
+  .lbl.scanner{background:#2a2140;color:#c4b5fd;}
+  .lbl.bruteforce{background:#3a2814;color:#fbbf24;}
+  .lbl.bot{background:#14303a;color:#67e8f9;}
+  .lbl.human{background:#14331f;color:#86efac;}
+  .lbl.ics_aware{background:#3a1416;color:#f87171;}
+  .lbl.new,.lbl{background:#23283300;color:#9aa3b5;}
+  .mitre{font-size:11px;color:#8b93a7;}
+  #log{font-family:ui-monospace,monospace;font-size:12px;max-height:340px;overflow:auto;}
+  #log div{padding:3px 0;border-bottom:1px solid #1b2029;}
+  .src{color:#7dd3fc;} .wr{color:#f87171;} .rd{color:#86efac;} .sy{color:#8b93a7;}
+</style>
+</head>
+<body>
+<header>
+  <h1>Phantom Signal — Defender View</h1>
+  <span id="statePill" class="pill ok">AUTO</span>
+  <span id="phase" class="pill" style="background:#20252f;color:#cbd5e1">—</span>
+  <span style="margin-left:auto;color:#5b6472;font-size:12px">admin interface · not visible to attackers</span>
+</header>
+<main>
+  <section>
+    <div class="card">
+      <h2>Live junction</h2>
+      <div style="display:flex;gap:40px;align-items:center">
+        <div><div style="font-size:12px;color:#8b93a7">North / South</div>
+          <span id="nsR" class="light"></span><span id="nsA" class="light"></span><span id="nsG" class="light"></span></div>
+        <div><div style="font-size:12px;color:#8b93a7">East / West</div>
+          <span id="ewR" class="light"></span><span id="ewA" class="light"></span><span id="ewG" class="light"></span></div>
+        <div style="font-size:13px;color:#9aa3b5">
+          <div>green time: <b id="gt">—</b> s</div>
+          <div>lamp: <b id="lamp">—</b> mA</div>
+          <div id="faultline" style="color:#f87171"></div>
+        </div>
+      </div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <h2>Event stream</h2>
+      <div id="log"></div>
+    </div>
+  </section>
+  <section>
+    <div class="card">
+      <h2>Sessions</h2>
+      <table><thead><tr><th>Source</th><th>Label</th><th>Events</th><th>ATT&CK ICS</th></tr></thead>
+      <tbody id="sessions"></tbody></table>
+    </div>
+  </section>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+function setLights(pfx, a){
+  ['R','A','G'].forEach(k=>{ const el=$('#'+pfx+k); el.className='light'+((a===k)?' '+k:''); });
+  if(a==='FR'){ $('#'+pfx+'R').className='light FR'; }
+}
+function applyState(st){
+  if(!st) return;
+  $('#phase').textContent = st.phase;
+  const pill=$('#statePill');
+  if(st.in_fault){ pill.textContent='FAULT'; pill.className='pill fault'; $('#faultline').textContent='CONFLICT — flashing red'; }
+  else { pill.textContent=st.mode.toUpperCase(); pill.className='pill ok'; $('#faultline').textContent=''; }
+  setLights('ns', st.aspects.ns); setLights('ew', st.aspects.ew);
+  $('#gt').textContent = st.green_time;
+}
+function logline(e){
+  if(!e) return;
+  const cls = e.proto==='system'?'sy':(['write','force','set_mode','green_time_set'].includes(e.kind)?'wr':'rd');
+  const d=document.createElement('div');
+  const t=new Date(e.ts*1000).toLocaleTimeString();
+  d.innerHTML=`<span class="sy">${t}</span> <span class="src">${e.src_ip}</span> <b>${e.proto}</b> <span class="${cls}">${e.kind}</span> ${JSON.stringify(e.detail)}`;
+  const log=$('#log'); log.prepend(d);
+  while(log.children.length>200) log.removeChild(log.lastChild);
+}
+async function loadSessions(){
+  const r=await fetch('/api/sessions'); const j=await r.json(); applyState(j.state);
+  const tb=$('#sessions'); tb.innerHTML='';
+  j.sessions.forEach(s=>{
+    const v=s.verdict||{label:s.label,mitre:s.mitre};
+    const tr=document.createElement('tr');
+    tr.innerHTML=`<td>${s.src_ip}</td><td><span class="lbl ${v.label}">${v.label}</span></td>
+      <td>${s.event_count}</td><td class="mitre">${(v.mitre||[]).join(', ')||'—'}</td>`;
+    tb.appendChild(tr);
+  });
+}
+const es=new EventSource('/stream');
+es.onmessage=ev=>{
+  const m=JSON.parse(ev.data);
+  if(m.state) applyState(m.state);
+  if(m.event){ logline(m.event); loadSessions(); }
+};
+loadSessions(); setInterval(loadSessions, 5000);
+</script>
+</body>
+</html>
